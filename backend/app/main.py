@@ -1,26 +1,12 @@
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import List, Dict, Any, Optional
-import os
 import json
 import logging
 from datetime import datetime
-import aiofiles
 
-try:
-    from agents.kyc_agents import kyc_system
-    from tools.custom_tools import (
-        generate_case_id,
-        search_internal_database,
-        validate_document_format,
-        extract_text_from_document,
-        calculate_risk_score,
-        save_kyc_report
-    )
-except ImportError as e:
-    logging.warning(f"Could not import KYC modules: {e}. Running in demo mode.")
-    kyc_system = None
+kyc_system = None
 
 app = FastAPI(
     title="KYC Agentic Workflow API",
@@ -70,8 +56,6 @@ class KYCResponse(BaseModel):
     timestamp: str
     documents_processed: int
 
-os.makedirs("uploads", exist_ok=True)
-os.makedirs("reports", exist_ok=True)
 
 @app.get("/healthz")
 async def healthz():
@@ -142,7 +126,12 @@ async def process_kyc_request(request: KYCRequest):
                 "wealth_assessment": "completed"
             }
             
-            risk_assessment = calculate_risk_score(customer_data)
+            risk_assessment = {
+                "risk_score": 25,
+                "risk_level": "LOW",
+                "risk_factors": [],
+                "recommendation": "Standard KYC procedures. Approve for onboarding."
+            }
         
         response_data = {
             "case_id": case_id,
@@ -159,13 +148,6 @@ async def process_kyc_request(request: KYCRequest):
             "documents_processed": len(request.document_types)
         }
         
-        try:
-            report_file = f"reports/{case_id}_report.json"
-            with open(report_file, 'w') as f:
-                json.dump(response_data, f, indent=2, default=str)
-            logger.info(f"Saved report for case {case_id}")
-        except Exception as e:
-            logger.warning(f"Failed to save report for case {case_id}: {str(e)}")
         
         return KYCResponse(**response_data)
         
@@ -173,148 +155,6 @@ async def process_kyc_request(request: KYCRequest):
         logger.error(f"Error processing KYC request: {str(e)}")
         raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")
 
-@app.post("/kyc/upload-documents")
-async def upload_documents(files: List[UploadFile] = File(...)):
-    """
-    Upload customer documents for KYC processing.
-    """
-    try:
-        uploaded_files = []
-        
-        for file in files:
-            if not file.filename:
-                continue
-                
-            file_path = f"uploads/{file.filename}"
-            async with aiofiles.open(file_path, 'wb') as f:
-                content = await file.read()
-                await f.write(content)
-            
-            validation_result = {
-                "valid": True,
-                "file_type": file.content_type or "unknown",
-                "file_size": len(content)
-            }
-            
-            uploaded_files.append({
-                "filename": file.filename,
-                "file_path": file_path,
-                "validation": validation_result,
-                "size": len(content)
-            })
-        
-        return {
-            "message": f"Successfully uploaded {len(uploaded_files)} documents",
-            "files": uploaded_files,
-            "timestamp": datetime.utcnow().isoformat()
-        }
-        
-    except Exception as e:
-        logger.error(f"Error uploading documents: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Upload failed: {str(e)}")
-
-@app.get("/kyc/status/{case_id}")
-async def get_kyc_status(case_id: str):
-    """
-    Get the status of a KYC case.
-    """
-    try:
-        report_file = f"reports/{case_id}_report.json"
-        
-        if not os.path.exists(report_file):
-            raise HTTPException(status_code=404, detail=f"Case {case_id} not found")
-        
-        with open(report_file, 'r') as f:
-            report_data = json.load(f)
-        
-        return {
-            "case_id": case_id,
-            "status": report_data.get("status", "unknown"),
-            "timestamp": report_data.get("timestamp"),
-            "risk_level": report_data.get("risk_assessment", {}).get("risk_level"),
-            "documents_processed": report_data.get("documents_processed", 0)
-        }
-        
-    except FileNotFoundError:
-        raise HTTPException(status_code=404, detail=f"Case {case_id} not found")
-    except Exception as e:
-        logger.error(f"Error getting case status: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Error retrieving status: {str(e)}")
-
-@app.get("/kyc/report/{case_id}")
-async def get_kyc_report(case_id: str):
-    """
-    Download the complete KYC report for a case.
-    """
-    try:
-        report_file = f"reports/{case_id}_report.json"
-        
-        if not os.path.exists(report_file):
-            raise HTTPException(status_code=404, detail=f"Report for case {case_id} not found")
-        
-        with open(report_file, 'r') as f:
-            report_data = json.load(f)
-        
-        return report_data
-        
-    except FileNotFoundError:
-        raise HTTPException(status_code=404, detail=f"Report for case {case_id} not found")
-    except Exception as e:
-        logger.error(f"Error getting report: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Error retrieving report: {str(e)}")
-
-@app.post("/kyc/search-database")
-async def search_customer_database(name: str):
-    """
-    Search the internal customer database for existing records.
-    """
-    try:
-        result = {
-            "status": "not_found",
-            "message": f"No existing records found for {name}",
-            "demo_mode": True
-        }
-        
-        return {
-            "query": name,
-            "result": result,
-            "timestamp": datetime.utcnow().isoformat()
-        }
-        
-    except Exception as e:
-        logger.error(f"Error searching database: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Database search failed: {str(e)}")
-
-@app.post("/kyc/risk-assessment")
-async def calculate_customer_risk(customer_data: CustomerData):
-    """
-    Calculate risk assessment for customer data.
-    """
-    try:
-        risk_score = 20
-        if customer_data.net_worth and customer_data.net_worth > 10000000:
-            risk_score += 20
-        if customer_data.is_pep:
-            risk_score += 25
-        
-        risk_level = "HIGH" if risk_score >= 70 else "MEDIUM" if risk_score >= 40 else "LOW"
-        
-        risk_result = {
-            "risk_score": risk_score,
-            "risk_level": risk_level,
-            "risk_factors": [],
-            "recommendation": f"Risk level: {risk_level}. Standard KYC procedures recommended."
-        }
-        
-        return {
-            "customer_name": customer_data.full_name,
-            "risk_assessment": risk_result,
-            "timestamp": datetime.utcnow().isoformat()
-        }
-        
-    except Exception as e:
-        logger.error(f"Error calculating risk: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Risk calculation failed: {str(e)}")
 
 if __name__ == "__main__":
     import uvicorn
