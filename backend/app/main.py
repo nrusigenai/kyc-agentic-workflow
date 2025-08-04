@@ -103,11 +103,79 @@ async def process_kyc_request(request: KYCRequest):
                 "external_searches": "completed - no adverse findings",
                 "wealth_assessment": "completed - standard risk profile"
             }
+            risk_score = 0
+            risk_factors = []
+            
+            high_risk_countries = ['AF', 'IR', 'KP', 'SY', 'MM', 'BY', 'RU', 'CN']
+            medium_risk_countries = ['PK', 'BD', 'NG', 'LB', 'EG']
+            
+            nationality = request.customer_data.nationality.upper() if request.customer_data.nationality else ""
+            if nationality in high_risk_countries:
+                risk_score += 35
+                risk_factors.append("High-risk jurisdiction")
+            elif nationality in medium_risk_countries:
+                risk_score += 20
+                risk_factors.append("Medium-risk jurisdiction")
+            
+            if request.customer_data.net_worth:
+                if request.customer_data.net_worth > 50000000:  # $50M+
+                    risk_score += 30
+                    risk_factors.append("Ultra-high net worth individual")
+                elif request.customer_data.net_worth > 10000000:  # $10M+
+                    risk_score += 20
+                    risk_factors.append("High net worth individual")
+                elif request.customer_data.net_worth < 10000:  # Very low income
+                    risk_score += 15
+                    risk_factors.append("Inconsistent income profile")
+            
+            if request.customer_data.is_pep:
+                risk_score += 40
+                risk_factors.append("Politically Exposed Person (PEP)")
+            
+            high_risk_occupations = ['politician', 'government official', 'arms dealer', 'casino owner']
+            medium_risk_occupations = ['real estate', 'jewelry', 'art dealer', 'cryptocurrency']
+            
+            occupation_lower = request.customer_data.occupation.lower() if request.customer_data.occupation else ""
+            if any(occ in occupation_lower for occ in high_risk_occupations):
+                risk_score += 25
+                risk_factors.append("High-risk occupation")
+            elif any(occ in occupation_lower for occ in medium_risk_occupations):
+                risk_score += 15
+                risk_factors.append("Medium-risk occupation")
+            
+            if request.customer_data.source_of_wealth:
+                high_risk_sources = ['inheritance', 'gambling', 'cryptocurrency', 'unknown']
+                if request.customer_data.source_of_wealth.lower() in high_risk_sources:
+                    risk_score += 20
+                    risk_factors.append("High-risk source of wealth")
+            
+            if request.customer_data.date_of_birth:
+                try:
+                    birth_date = datetime.strptime(request.customer_data.date_of_birth, "%Y-%m-%d")
+                    age = (datetime.now() - birth_date).days // 365
+                    if age < 25 and request.customer_data.net_worth and request.customer_data.net_worth > 1000000:
+                        risk_score += 15
+                        risk_factors.append("Young individual with high wealth")
+                except:
+                    pass
+            
+            risk_score = min(risk_score, 100)
+            
+            if risk_score >= 70:
+                risk_level = "HIGH"
+                recommendation = "Extensive due diligence required. Senior management approval needed. Consider enhanced monitoring."
+            elif risk_score >= 40:
+                risk_level = "MEDIUM"
+                recommendation = "Enhanced due diligence required. Additional documentation and verification needed."
+            else:
+                risk_level = "LOW"
+                recommendation = "Standard KYC procedures. Approve for onboarding with regular monitoring."
+            
             risk_assessment = {
-                "risk_score": 25,
-                "risk_level": "LOW",
-                "risk_factors": [],
-                "recommendation": "Standard KYC procedures. Approve for onboarding."
+                "risk_score": risk_score,
+                "risk_level": risk_level,
+                "risk_factors": risk_factors,
+                "recommendation": recommendation
             }
         else:
             result = kyc_system.process_kyc_request(
@@ -126,11 +194,79 @@ async def process_kyc_request(request: KYCRequest):
                 "wealth_assessment": "completed"
             }
             
+            risk_score = 0
+            risk_factors = []
+            
+            high_risk_countries = ['AF', 'IR', 'KP', 'SY', 'MM', 'BY', 'RU', 'CN']
+            medium_risk_countries = ['PK', 'BD', 'NG', 'LB', 'EG']
+            
+            nationality = request.customer_data.nationality.upper() if request.customer_data.nationality else ""
+            if nationality in high_risk_countries:
+                risk_score += 35
+                risk_factors.append("High-risk jurisdiction")
+            elif nationality in medium_risk_countries:
+                risk_score += 20
+                risk_factors.append("Medium-risk jurisdiction")
+            
+            if request.customer_data.net_worth:
+                if request.customer_data.net_worth > 50000000:  # $50M+
+                    risk_score += 30
+                    risk_factors.append("Ultra-high net worth individual")
+                elif request.customer_data.net_worth > 10000000:  # $10M+
+                    risk_score += 20
+                    risk_factors.append("High net worth individual")
+                elif request.customer_data.net_worth < 10000:  # Very low income
+                    risk_score += 15
+                    risk_factors.append("Inconsistent income profile")
+            
+            if request.customer_data.is_pep:
+                risk_score += 40
+                risk_factors.append("Politically Exposed Person (PEP)")
+            
+            high_risk_occupations = ['politician', 'government official', 'arms dealer', 'casino owner']
+            medium_risk_occupations = ['real estate', 'jewelry', 'art dealer', 'cryptocurrency']
+            
+            occupation_lower = request.customer_data.occupation.lower() if request.customer_data.occupation else ""
+            if any(occ in occupation_lower for occ in high_risk_occupations):
+                risk_score += 25
+                risk_factors.append("High-risk occupation")
+            elif any(occ in occupation_lower for occ in medium_risk_occupations):
+                risk_score += 15
+                risk_factors.append("Medium-risk occupation")
+            
+            if request.customer_data.source_of_wealth:
+                high_risk_sources = ['inheritance', 'gambling', 'cryptocurrency', 'unknown']
+                if request.customer_data.source_of_wealth.lower() in high_risk_sources:
+                    risk_score += 20
+                    risk_factors.append("High-risk source of wealth")
+            
+            if request.customer_data.date_of_birth:
+                try:
+                    birth_date = datetime.strptime(request.customer_data.date_of_birth, "%Y-%m-%d")
+                    age = (datetime.now() - birth_date).days // 365
+                    if age < 25 and request.customer_data.net_worth and request.customer_data.net_worth > 1000000:
+                        risk_score += 15
+                        risk_factors.append("Young individual with high wealth")
+                except:
+                    pass
+            
+            risk_score = min(risk_score, 100)
+            
+            if risk_score >= 70:
+                risk_level = "HIGH"
+                recommendation = "Extensive due diligence required. Senior management approval needed. Consider enhanced monitoring."
+            elif risk_score >= 40:
+                risk_level = "MEDIUM"
+                recommendation = "Enhanced due diligence required. Additional documentation and verification needed."
+            else:
+                risk_level = "LOW"
+                recommendation = "Standard KYC procedures. Approve for onboarding with regular monitoring."
+            
             risk_assessment = {
-                "risk_score": 25,
-                "risk_level": "LOW",
-                "risk_factors": [],
-                "recommendation": "Standard KYC procedures. Approve for onboarding."
+                "risk_score": risk_score,
+                "risk_level": risk_level,
+                "risk_factors": risk_factors,
+                "recommendation": recommendation
             }
         
         response_data = {
